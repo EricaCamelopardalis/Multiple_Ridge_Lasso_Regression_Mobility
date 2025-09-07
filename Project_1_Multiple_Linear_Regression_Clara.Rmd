@@ -1,0 +1,342 @@
+---
+title: "Project_1_Multiple_Linear_Regression"
+output: html_document
+date: "2025-02-19"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+options(scipen = 999)
+```
+
+```{r}
+# Clara
+library(tidyverse)
+library(skimr)
+library(Hmisc)
+library(rms)
+library(corrplot)
+library(gridExtra)
+library(reshape2)
+library(naniar)
+library(VIM)
+library(performance)
+```
+
+```{r}
+# Clara
+df <- read_csv("mobility-all.csv")
+skimmed_df <- skim(df)
+skimmed_df %>% filter(n_missing > 0)
+```
+
+```{r}
+# Clara
+# Visualize NA Values
+na_patterns <- Hmisc::naclus(df)
+Hmisc::naplot(na_patterns, 'na per var')
+plot(na_patterns)
+```
+
+```{r}
+# Clara
+# Create a correlation dataframe
+df_numeric <- df %>%
+  select(where(is.numeric))
+
+# Reshape data to create sorted aggregates of correlation values
+cor_matrix <- cor(df_numeric, use = "pairwise.complete.obs")
+
+cor_melted <- melt(cor_matrix)
+
+# Optional: Remove self-correlations (correlation of variables with themselves)
+cor_melted <- cor_melted[cor_melted$Var1 != cor_melted$Var2, ]
+
+# Sort by absolute correlation values
+cor_sorted <- cor_melted[order(abs(cor_melted$value), decreasing = TRUE), ]
+
+cor_sorted_distinct <- cor_sorted %>% distinct(value, .keep_all = TRUE) %>% mutate(across(c(Var1, Var2), as.character))
+
+# Print the correlation dataframe
+cor_sorted_distinct
+```
+
+```{r}
+# Subset the dataframe
+df_subset <- df_numeric[, c("Mobility", setdiff(names(df_numeric), "Mobility"))]
+
+# Calculate the correlation between 'Mobility' and all other variables using pairwise complete observations
+cor_mobility_others <- cor(df_subset, use = "pairwise.complete.obs")
+
+# Extract the correlation values 
+cor_mobility_others <- cor_mobility_others["Mobility", ]
+
+# Print
+print(cor_mobility_others)
+```
+
+```{r}
+# Make a list of univariate graphs against Mobility. 
+
+# Make list
+plot_list_univariate <- list()
+
+# Loop through each feature that isn't Mobility
+for (feature in setdiff(names(df_numeric), "Mobility")) {
+  p <- ggplot(df_numeric, aes_string(x = feature, y = "Mobility")) +
+    geom_point(na.rm = TRUE) +
+    geom_smooth(method = 'lm') +
+    labs(title = paste(feature, "vs. Mobility"), x = feature, y = "Mobility") +
+    theme_minimal()
+  
+  # Store the plot in the the list of plots
+  plot_list_univariate[[feature]] <- p
+}
+
+# Pick out some cool columns based upon the correlations
+interesting_columns <- c("Middle_class", "Manufacturing", "Married", "Single_mothers", "Commute", "Religious")
+
+# Display the interesting columns for neat data visualization
+suppressWarnings(grid.arrange(grobs = plot_list_univariate[interesting_columns], ncol = 3)) 
+```
+
+
+```{r}
+# Build linear regressions graphs for the top 20 highest correlations 
+
+# Filter dataframe for the top 20 rows
+cor_top_20 <- cor_sorted_distinct[1:20,]
+
+# Make plot list 
+plot_list <- list()
+
+cor_top_20
+# First, separate out Var1 and Var2 values
+for (i in 1:nrow(cor_top_20)) {
+  var1 <- cor_top_20$Var1[i]
+  var2 <- cor_top_20$Var2[i]
+  
+  # Paste in column name
+  formula <- as.formula(paste(var1, "~", var2))
+  
+  print(formula)
+
+  # Fit the model using actual column names from df_numeric
+  model <- lm(formula, data = df_numeric)
+  
+  # Print model summary
+  print(summary(model))
+  print(class(var1))
+  print(class(var2))
+  
+  # visualize model with ggplot
+  p <- ggplot(df_numeric, aes_string(x = var1, y = var2)) +
+  geom_point() +
+  geom_smooth(method='lm') 
+  
+  # Add to the list of plots
+  plot_list[[i]] <- p 
+}
+
+# No need to sort because things were sorted before visualization
+grid.arrange(grobs = plot_list[1:6], ncol = 3)
+```
+
+
+
+```{r}
+# Clara
+# Wrangle the original dataframe, utilizing mean imputation across variables with missing values
+# Do not touch HS_dropout, Colleges, Tuition, and Graduation
+df_wrangled <- df %>% 
+  mutate(
+    Name = factor(Name),
+    across(
+      .cols = c(Mobility, Share01, Gini_99, Middle_class, Local_tax_rate, Local_gov_spending, School_spending, Student_teacher_ratio, Test_scores, Chinese_imports, Teenage_labor, Migration_in, Migration_out, Social_capital, Violent_crime),
+      .fns = ~ if_else(is.na(.), mean(., na.rm = TRUE), .),
+      .names = "{.col}"
+    ),
+    State = as.numeric(as.factor(State))
+  )
+
+colSums(is.na(df_wrangled))
+```
+
+```{r}
+# Clara
+# Check out the distribution of missing values for the four most extreme features
+gg_miss_upset(df_wrangled[, c("Graduation", "HS_dropout", "Colleges", "Tuition")])
+```
+
+```{r}
+# Clara
+# Finish with KNN Imputation
+df_imputed <- kNN(df_wrangled, k = 5)
+```
+
+```{r}
+# Clara
+# Check for the presence of NA values
+colSums(is.na(df_imputed))
+
+# Delete out columns that are meaningless, or have risk of serving as proxy
+df_cleaned <- df_imputed %>%
+  dplyr::select(-dplyr::ends_with("_imp"), -ID, -Name, -Longitude, -Latitude)
+df_cleaned
+```
+```{r}
+# Clara
+# Create a temporary linear regression model to examine the VIF values
+society_model <- lm(Mobility ~ ., data = df_cleaned)
+
+# Utilize the rms package to create a display of the VIF values
+full_model_vif <- rms::vif(society_model)
+
+# Print these values
+# Notice Seg_income and Seg_affluence are crazy.
+full_model_vif
+```
+
+```{r}
+# Clara
+# Convert to a tidy dataframe
+vif_data <- data.frame(
+  Variable = names(full_model_vif),
+  VIF = full_model_vif
+) %>%
+  arrange(desc(VIF))  # Sort by VIF value
+
+highest_vif_variable <- names(full_model_vif)[which.max(full_model_vif)]
+print(highest_vif_variable)  # Returns the column name with the highest VIF
+
+```
+```{r}
+# Clara
+# Create a dataframe of the highest VIF values
+# Keep the top 5 for easy data visualization
+top_vif_data <- vif_data %>%
+  arrange(desc(VIF)) %>%
+  slice_head(n = 5)  
+
+# Vertical bar plot
+ggplot(top_vif_data, aes(x = reorder(Variable, -VIF), y = VIF, fill = VIF)) +
+  geom_bar(stat = "identity") +
+  scale_fill_gradient(low = "blue", high = "red") +  # Color gradient
+  labs(title = "Top 5 Variance Inflation Factor (VIF) Values",
+       x = "Features",
+       y = "VIF Value") +
+  geom_text(aes(label = round(VIF, 2)), vjust = -0.5) +  # Add VIF values above the bars
+  theme_minimal() +
+    theme(
+    plot.title = element_text(hjust = 0.5),  # Center title
+    axis.text.x = element_text(angle = 45, hjust = 1)  # Rotate x-axis labels
+  )
+```
+
+
+```{r}
+# Clara
+# Remove features with highest VIF values
+df_final <- df_cleaned %>%
+  dplyr::select(-Seg_income, -Gini, -Seg_affluence)
+
+saveRDS(df_final, "project_1_df.rds")
+```
+
+```{r}
+# Clara
+# Make a model off of the dataframe to run a final VIF analysis
+vif_model <- lm(Mobility ~ ., data = df_final)
+
+# Run the VIF analysis
+vif_filtered <- rms::vif(vif_model)
+
+# Clean up and display the VIF results using dplyr
+vif_filtered_df <- as.data.frame(vif_filtered)
+
+vif_filtered_df
+
+vif_filtered_df %>%
+  arrange(desc(vif_filtered)) %>%
+  print()
+```
+
+
+```{r}
+# Clara
+# Stepwise Regression
+
+# Baselien model
+simple_model <- lm(Mobility ~ 1, data = df_final)
+
+# Model with every included covariate
+full_model <- lm(Mobility ~ ., data = df_final)
+
+# A summary of the full model
+summary(full_model)
+
+# Performance package visualizations of model statistics
+check_model(full_model)
+
+# Full Model Residuals
+plot(full_model$fitted.values, residuals(full_model), main="Residuals vs Fitted")
+abline(h=0, col="red", lty=2)
+```
+
+```{r}
+# Clara
+# A stepwise regression run forward
+sw_forward <- stats::step(simple_model, scope = formula(full_model), direction = "forward")
+```
+
+```{r}
+# Clara
+# The formula for the forward stepwise regression
+formula(sw_forward)
+# A summary for the forward stepwise regression
+summary(sw_forward)
+
+sw_forward$coefficients
+confint(sw_forward)
+```
+
+```{r}
+# Predict values using the final model
+df_final$predicted_values <- predict(sw_forward, newdata = df_final)
+
+# Build a scatterplot of 
+ggplot(df_final, aes(x = Mobility, y = predicted_values)) +
+  geom_point(color = "blue", alpha = 0.6) + 
+  geom_smooth(method = "lm", color = "red", se = FALSE) +  
+  labs(title = "Observed vs Predicted Values (Forward)",
+       x = "Observed Mobility",
+       y = "Predicted Mobility") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5))
+```
+
+
+```{r}
+# Clara
+# A backwards stepwise regression for comparison
+sw_backward <- stats::step(full_model, direction = "backward")
+```
+
+```{r}
+# Clara
+# The formula for the backward stepwise regression
+formula(sw_backward)
+# A summary for the baclward stepwise regression
+summary(sw_backward)
+```
+
+```{r}
+# Clara
+# Utilize the Performance package to compare the model selection criterons for the four models
+compare_performance(simple_model, full_model)
+compare_performance(simple_model, full_model, sw_forward, sw_backward)
+```
+
