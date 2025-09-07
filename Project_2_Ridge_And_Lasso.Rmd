@@ -1,0 +1,428 @@
+---
+title: "Ridge_And_Lasso"
+author: "Clara Smith"
+date: "2025-03-10"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+# Clara
+# Load all necessary packages.
+library(tidyverse)
+library(glmnet)
+library(caret)
+library(ggplot2)
+library(reshape2)
+library(performance)
+```
+
+
+```{r}
+# Clara 
+# Disable scientific notation
+options(scipen = 999)
+```
+
+```{r}
+# Clara
+# Load in cleaned, saved dataframe from Project 1: 
+# saveRDS(df_final, "project_1_df.rds")
+df <- readRDS("project_1_df.rds")
+```
+
+```{r}
+# Clara
+# Much of this code was either borrowed, or inspired by the Stanford glmnet vignette
+# https://glmnet.stanford.edu/articles/glmnet.html
+
+# Or the glmnet lasso and ridge tutorial by drsimonj
+# https://drsimonj.svbtle.com/ridge-regression-with-glmnet
+
+# glmnet takes vectors and matrices of predictors, instead of a formula and a predictor
+# Extract matrix of features x, everything but mobility
+# Extract the predictive feature, y, that is mobility
+
+y <- df$Mobility
+X <- df %>% select(-Mobility) %>% data.matrix()
+```
+
+```{r}
+# Clara
+# Generate a vector of close lambda values
+lambda_seq_close <- 10^seq(-2, 1, by = 0.5)
+# Generate a vector of wide lambda values
+lambda_seq_wide <- 10^seq(-3, 1, length.out = 20)
+# Generate a set of lambdas in a sequence
+# This was the one drsimonj used
+lambdas <- 10^seq(3, -2, by = -.1)
+
+# Run a simple ridge regression, where alpha = 0, and lambda varies in sequences
+ridge_model_1 <- glmnet(X, y, alpha = 0, lambda = 1)
+ridge_model_close_lambdas <- glmnet(X, y, alpha = 0, lambda = lambda_seq_close)
+ridge_model_wide_lambdas <- glmnet(X, y, alpha = 0, lambda = lambda_seq_wide)
+ridge_model_provided_lambdas <- glmnet(X, y, alpha = 0, lambda = lambdas)
+
+# Generate summaries of each lambda sequence
+summary(ridge_model_1)
+summary(ridge_model_close_lambdas)
+summary(ridge_model_wide_lambdas)
+summary(ridge_model_provided_lambdas)
+```
+
+```{r}
+# Clara
+# Run the glm cross-validation function for the two lambda sequence ridge models, and the drsimonj sequence
+cv_fit_close_ridge <- cv.glmnet(X, y, alpha = 0, lambda = lambda_seq_close)
+cv_fit_wide_ridge <- cv.glmnet(X, y, alpha = 0, lambda = lambda_seq_wide)
+cv_fit_ridge_model_provided_lambdas <- cv.glmnet(X, y, alpha = 0, lambda = lambdas)
+```
+
+```{r}
+# Clara
+# Plot the lambda values for the dataset
+plot(cv_fit_close_ridge)
+mtext("Cross Validation Lambda Values, Close Ridge", side = 3, line = 2.5)
+plot(cv_fit_wide_ridge)
+mtext("Cross Validation Lambda Values, Wide Ridge", side = 3, line = 2.5)
+plot(cv_fit_ridge_model_provided_lambdas)
+mtext("Cross Validation Lambda Values, Provided Lambda Ridge", side = 3, line = 2.5)
+```
+
+```{r}
+# Clara
+# Extract the coefficients of each cross validation model
+coef(cv_fit_close_ridge, s = "lambda.min")
+coef(cv_fit_wide_ridge, s = "lambda.min")
+coef(cv_fit_ridge_model_provided_lambdas, s = "lambda.min")
+```
+
+```{r}
+# Clara
+# Generate a vector of close lambda values
+lambda_seq_close <- 10^seq(-2, 1, by = 0.5)
+# Generate a vector of wide lambda values
+lambda_seq_wide <- 10^seq(-3, 1, length.out = 20)
+lambdas <- 10^seq(3, -2, by = -0.1)
+
+# Run a simple lasso regression, where alpha = 1, and lambda varies in sequences
+lasso_model_1 <- glmnet(X, y, alpha = 1, lambda = 1)
+lasso_model_close_lambdas <- glmnet(X, y, alpha = 1, lambda = lambda_seq_close)
+lasso_model_wide_lambdas <- glmnet(X, y, alpha = 1, lambda = lambda_seq_wide)
+lasso_model_provided_lambdas <- glmnet(X, y, alpha = 1, lambda = lambdas)
+
+# print summaries of the lasso models created
+summary(lasso_model_1)
+summary(lasso_model_close_lambdas)
+summary(lasso_model_wide_lambdas)
+summary(lasso_model_provided_lambdas)
+```
+
+```{r}
+# Clara
+# Run the glm cross-validation function for the two lambda sequence lasso models
+cv_fit_close_lasso <- cv.glmnet(X, y, alpha = 1, lambda = lambda_seq_close)
+cv_fit_wide_lasso <- cv.glmnet(X, y, alpha = 1, lambda = lambda_seq_wide)
+cv_fit_lasso_model_provided_lambdas <- cv.glmnet(X, y, alpha = 1, lambda = lambdas)
+
+```
+
+```{r}
+# Clara
+# Direct comparisons
+
+# Lasso regressions
+min(cv_fit_close_lasso$cvm)  
+min(cv_fit_wide_lasso$cvm)  
+
+# Ridge regressions
+min(cv_fit_close_ridge$cvm)
+min(cv_fit_wide_ridge$cvm)
+```
+
+```{r}
+# Clara
+# Set plot layout for side-by-side comparison
+par(mfrow = c(2, 2))  
+
+# Remember, the bigger the lambda, the more shrinkage of coefficients. The smaller the lambda, the less.
+# Mean Squared Error is also known as Cross Validation Error.
+# The optimal lambda for each cross validation will be marked with a dashed line. Minimum regularization is applied.
+# However, the models may be at risk of overfitting at these very small lambda values. 
+
+# Lasso CV plots
+plot(cv_fit_close_lasso)
+mtext("Lasso - Close Sequence", side = 3, line = 2)
+
+plot(cv_fit_wide_lasso)
+mtext("Lasso - Wide Sequence", side = 3, line = 2)
+
+# Ridge CV plots
+plot(cv_fit_close_ridge)
+mtext("Ridge - Close Sequence", side = 3, line = 2)
+
+plot(cv_fit_wide_ridge)
+mtext("Ridge - Wide Sequence", side = 3, line = 2)
+```
+```{r}
+# Clara
+# At lower values of log lambda, ridge and lasso behave very similarly. 
+# As the lambda value for lasso increases, however, the coefficients and shrunken more aggressively
+# Raising the Cross Validation Error sharply. 
+
+par(mfrow = c(1, 1))
+
+# Overlay Ridge and Lasso CV error for wide lambda sequence
+plot(log(cv_fit_wide_ridge$lambda), cv_fit_wide_ridge$cvm, type = "l", col = "forestgreen", lwd = 2, 
+     xlab = "Log Lambda", ylab = "Cross-validation Error", main = "Ridge vs Lasso (Utilizing Wide Lambda Sequence)")
+lines(log(cv_fit_wide_lasso$lambda), cv_fit_wide_lasso$cvm, col = "orange", lwd = 2)
+legend("bottomright", legend = c("Ridge", "Lasso"), col = c("forestgreen", "orange"), lwd = 2)
+
+```
+
+```{r}
+# Clara
+# Compare Ridge and Lasso Coefficient paths as the log lambda increases
+# In the ridge regression graph, as lambda increases, the coefficients shrink gradually to zero, but don't become zero.
+
+# In lasso, some coefficients nosedive straight to zero, forcing some coefficients to totally disappear from the model.
+
+# Create graph
+par(mfrow = c(1, 2))
+
+# Plot coefficient paths for Ridge (alpha = 0)
+plot(glmnet(X, y, alpha = 0), xvar = "lambda")
+mtext("Ridge Coefficient Paths", side = 3, line = 2)
+
+# Plot coefficient paths for Lasso (alpha = 1)
+plot(glmnet(X, y, alpha = 1), xvar = "lambda")
+mtext("Lasso Coefficient Paths", side = 3, line = 2)
+
+
+```
+
+```{r}
+# Clara
+# Utilizing caret in order to perform some cross validation testing. 
+# Repeatedcv is chosen over cv for the sake of robustness, using five repeats of ten fold cross-validation
+# Using different folds each time
+control <- trainControl(method = "repeatedcv", number = 10, repeats = 5)
+```
+
+```{r}
+# Clara
+# Run a cross validation on the ridge regression, utilizing glmnet's model through tuneGrid
+# The parameters for tuneGrid are the same for the regular glmnets, where alpha = 0 represents ridge
+ridge_model <- train(X, y, 
+                     method = "glmnet", 
+                     trControl = control, 
+                     tuneGrid = expand.grid(alpha = 0, lambda = lambda_seq_close))
+
+```
+
+```{r}
+# Clara
+# Run a cross validation on the lasso regression.
+# A repeat of the above, but now for lasso.
+lasso_model <- train(X, y, 
+                     method = "glmnet", 
+                     trControl = control, 
+                     tuneGrid = expand.grid(alpha = 1, lambda = lambda_seq_close))
+```
+
+```{r}
+# Clara
+# The SD of the Cross Validation Error is a measure of how a model's performance varies between different CVs.
+# Lower = More consistent.
+# Higher = More data/CV dependent.
+
+ridge_sd <- sd(ridge_model$resample$RMSE) # Ridge has slightly less variability in its performance.
+lasso_sd <- sd(lasso_model$resample$RMSE) # Lasso has slightly more variability in its performance. 
+
+print(paste("Ridge CV Error SD:", ridge_sd))
+print(paste("Lasso CV Error SD:", lasso_sd))
+```
+
+```{r}
+# Clara
+# Compare the RMSE cross validations
+boxplot(ridge_model$resample$RMSE, lasso_model$resample$RMSE, 
+        names = c("Ridge", "Lasso"), col = c("forestgreen", "orange"), 
+        main = "Cross-Validation RMSE Comparison")
+```
+
+```{r}
+# Clara
+# Extract coefficients at optimal lambda (lambda.min)
+ridge_coefs <- coef(cv_fit_wide_ridge, s = "lambda.min")
+lasso_coefs <- coef(cv_fit_wide_lasso, s = "lambda.min")
+
+# Convert to data frame
+ridge_df <- data.frame(Feature = rownames(ridge_coefs), Coefficient = as.vector(ridge_coefs))
+lasso_df <- data.frame(Feature = rownames(lasso_coefs), Coefficient = as.vector(lasso_coefs))
+
+# Filter for nonzero coefficients
+ridge_nonzero <- subset(ridge_df, Coefficient != 0)
+lasso_nonzero <- subset(lasso_df, Coefficient != 0)
+
+# Print number of nonzero coefficients
+print(paste("Ridge: ", nrow(ridge_nonzero), " nonzero coefficients")) # Ridge selects 36 features. 
+print(paste("Lasso: ", nrow(lasso_nonzero), " nonzero coefficients")) # Lasso selects 21 features, and sets the rest to zero.
+
+
+```
+
+```{r}
+# Clara
+# Combine nonzero coefficients from Ridge and Lasso
+ridge_nonzero$Model <- "Ridge"
+lasso_nonzero$Model <- "Lasso"
+
+# Combine into one data frame
+coef_comparison <- rbind(ridge_nonzero, lasso_nonzero)
+
+# Grab features dropped by Lasso 
+dropped_features <- setdiff(ridge_df$Feature, lasso_nonzero$Feature)
+
+```
+
+```{r}
+# Split into what remains, and what is dropped. 
+dropped_df <- data.frame(
+  Feature = dropped_features,
+  Status = "Dropped"
+)
+
+# Combine dropped features with remaining ones from Lasso and Ridge
+remaining_df <- data.frame(
+  Feature = lasso_nonzero$Feature,
+  Status = "Selected"
+)
+
+# Print the features that were dropped by Lasso (set to zero)
+print("Features Dropped by Lasso")
+print(dropped_features)
+```
+
+```{r}
+# Clara
+# Stepwise regression
+# Taken from Project 1
+
+# Baseline model
+simple_model <- lm(Mobility ~ 1, data = df)
+
+# Model with every included covariate
+full_model <- lm(Mobility ~ ., data = df)
+
+# A summary of the full model
+summary(full_model)
+
+# Performance package visualizations of model statistics
+check_model(full_model)
+
+# Full Model Residuals
+plot(full_model$fitted.values, residuals(full_model), main="Residuals vs Fitted")
+abline(h=0, col="red", lty=2)
+```
+```{r}
+# Clara
+# A stepwise regression run forward
+sw_forward <- stats::step(simple_model, scope = formula(full_model), direction = "forward")
+```
+
+```{r}
+# Clara
+# A stepwise regression run forward
+sw_forward <- stats::step(simple_model, scope = formula(full_model), direction = "forward")
+
+# The formula for the forward stepwise regression
+formula(sw_forward)
+# A summary for the forward stepwise regression
+summary(sw_forward)
+
+sw_forward$coefficients
+confint(sw_forward)
+```
+
+```{r}
+# Clara
+# A backwards stepwise regression for comparison
+sw_backward <- stats::step(full_model, direction = "backward")
+
+# The formula for the backward stepwise regression
+formula(sw_backward)
+# A summary for the baclward stepwise regression
+summary(sw_backward)
+```
+
+```{r}
+# Clara
+# First, create Ridge and Lasso regression models utilizing the lowest lambda values selected from the earlier cross validation.
+ridge_best_wide <- glmnet(X, y, alpha = 0, lambda = cv_fit_wide_ridge$lambda.min)
+lasso_best_wide <- glmnet(X, y, alpha = 1, lambda = cv_fit_wide_lasso$lambda.min)
+
+ridge_best_close <- glmnet(X, y, alpha = 0, lambda = cv_fit_close_ridge$lambda.min)
+lasso_best_close <- glmnet(X, y, alpha = 1, lambda = cv_fit_close_lasso$lambda.min)
+```
+
+```{r}
+# Clara
+# Then, predict future values utilizing the glmnet models created above. 
+# predict is used to make predictions based on the fitted Ridge and Lasso models.
+ridge_pred_wide <- predict(ridge_best_wide, X)
+lasso_pred_wide <- predict(lasso_best_wide, X)
+
+ridge_pred_close <- predict(ridge_best_close, X)
+lasso_pred_close <- predict(lasso_best_close, X)
+```
+
+```{r}
+# Clara
+# Fit linear models using the predicted values from Ridge and Lasso (wide lambda sequence)
+ridge_lm_wide <- lm(y ~ ridge_pred_wide)
+lasso_lm_wide <- lm(y ~ lasso_pred_wide)
+
+# Fit linear models using the predicted values from Ridge and Lasso (close lambda sequence)
+ridge_lm_close <- lm(y ~ ridge_pred_close)
+lasso_lm_close <- lm(y ~ lasso_pred_close)
+```
+
+```{r}
+# Clara
+# Comparison of only the ridge and lasso models
+compare_performance(ridge_lm_wide, lasso_lm_wide, ridge_lm_close, lasso_lm_close)
+```
+```{r}
+# Clara
+# Comparison on all models, ever
+compare_performance(simple_model, full_model, sw_forward, sw_backward, ridge_lm_wide, lasso_lm_wide, ridge_lm_close, lasso_lm_close)
+```
+```{r}
+# Clara
+# Compare and plot model performance
+# Deeper detail on https://easystats.github.io/performance/reference/compare_performance.html 
+comparison <- compare_performance(
+  simple_model, full_model, sw_forward, sw_backward,
+  ridge_lm_wide, lasso_lm_wide, ridge_lm_close, lasso_lm_close,
+  rank = TRUE
+)
+
+
+print(comparison)
+# When you create model performance metrics, every model is weighted. The weights represent the probability a model is the best model from a set of many models. 
+# To view these weights, you use rank = TRUE, and print out the comparison
+# The below spiderweb plot attempts to summarize this. What it does is that 
+# Every axis is a criterion or metric. The point for each model represents how well the model did for each metric. 
+# The farther a point is from the center, the better the metric is. The closer to the center, the more garbage.
+# Based upon the spider web graph, ridge_lm_wide performs the best across all evaluation metrics. 
+# ridge_lm_close follows very similarly, with close and wide lasso then coming in below. 
+# The simple_model does the worst, understandably, as it only includes the intercept. 
+
+plot(comparison)
+```
+
+
